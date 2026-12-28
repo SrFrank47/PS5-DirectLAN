@@ -2,7 +2,7 @@
 
 Aplicación de escritorio para Windows 10/11 que permite transferir **capturas 4K/HDR**, **videoclips**, **copias de seguridad versionadas de partidas (PS5/PS4)** y **restaurar partidas por red local (LAN)** en consolas **PlayStation 5 originales (sin Jailbreak ni USB)**.
 
-Funciona sobre el protocolo interno *Data Transfer* de PS5 en modo **solo lectura** para extracción y respaldos, manteniendo el módulo de restauración aislado aparte con verificación estricta **SHA-256**.
+Funciona sobre el protocolo interno *Data Transfer* de PS5 en modo **100 % solo lectura** para extracción y respaldos, manteniendo el módulo de restauración aislado aparte con verificación estricta **SHA-256**.
 
 ---
 
@@ -11,10 +11,10 @@ Funciona sobre el protocolo interno *Data Transfer* de PS5 en modo **solo lectur
 * **Galería 4K/HDR sin USB:** lista y descarga selectivamente capturas (`.jxr`, `.png`, `.jpg`) y videos (`.webm`, `.mp4`) por juego, tipo, favoritos o rango de fechas, organizados en `<Juego>/Capturas` y `<Juego>/Videos`.
 * **Conversor local `.jxr` HDR → PNG/JPG:** decodifica capturas 4K HDR con WIC nativo de Windows y *tone-mapping* Reinhard preservando la fecha original (sin dependencias externas).
 * **Respaldo incremental de partidas (PS5/PS4):** descarga partidas y perfiles de usuario con manifiesto `.ps5backup.json` (hashes SHA-256) e historial rotativo en `_Historial/*.zip`.
-* **Restauración aislada (PS5/PS4):** verifica la integridad SHA-256 en tiempo real (archivo por archivo antes de restaurar) y construye un *staging* temporal limpio; soporta remapeo automático por **PSN Account ID** (útil tras formatear o cambiar de consola) y exige confirmación explícita antes de abrir puertos LAN.
+* **Restauración aislada (PS5/PS4):** verifica la integridad SHA-256 offline en tiempo real antes de construir un *staging* temporal limpio; soporta remapeo automático por **PSN Account ID** (útil tras formatear o cambiar de consola) y exige confirmación explícita antes de abrir puertos LAN.
 * **Laboratorio GarlicSaves integrado:** descifrado, cifrado y *resign* de partidas directamente desde la interfaz.
 * **Auditoría de almacenamiento:** inspecciona el espacio ocupado por juegos, capturas y partidas desde `metadata.db`.
-* **Cierre limpio:** envía `DisconnectPS5 (0x94)` al desconectar o cerrar la ventana para liberar el servicio de la consola.
+* **Cierre limpio garantizado:** envía siempre `DisconnectPS5 (0x94)` al desconectar o cerrar la ventana.
 
 ---
 
@@ -38,8 +38,7 @@ Sony cifra la sesión de *Data Transfer* (TCP 1004/1005) con llaves derivadas po
    ```powershell
    Get-FileHash .\PS5_DirectLAN-v1.0.0-win64-portable.zip -Algorithm SHA256
    ```
-
-3. Descomprime la carpeta completa (manteniendo `runtime/`, `app/` y `PS5_DirectLAN.bat` juntos) y ejecuta **`PS5_DirectLAN.bat`**.
+3. Descomprime la carpeta completa y ejecuta **`PS5_DirectLAN.bat`** (no requiere tener Python instalado en el equipo).
 4. Sigue el asistente de configuración inicial (vincula GarlicSaves o configura tu Oráculo Local y elige tus carpetas de destino).
 
 ### Opción B: Ejecutar desde código fuente (Python 3.10+)
@@ -64,11 +63,10 @@ python -m ps5_media_extractor restore --dry-run
 
 ## Empaquetar tu propia versión portable
 
-El proyecto incluye un script de empaquetado portable que usa **Python Embeddable oficial (PSF)** por defecto (y mantiene **Nuitka** o **PyInstaller** como opciones secundarias):
+El proyecto incluye un script de empaquetado portable que usa **Python Embeddable oficial (PSF)** por defecto y mantiene **Nuitka** o **PyInstaller** como opciones secundarias (estas dos últimas requieren `pip install -e ".[build]"`):
 
 ```powershell
 python build_exe.py                          # Python Embeddable oficial (predeterminado, genera PS5_DirectLAN.bat)
-python build_exe.py --py-version 3.13.2      # Opcional: especifica versión de Python Embeddable
 python build_exe.py --backend nuitka         # Opcional: compila PS5_DirectLAN.exe con Nuitka
 python build_exe.py --backend pyinstaller    # Opcional: compila PS5_DirectLAN.exe con PyInstaller
 ```
