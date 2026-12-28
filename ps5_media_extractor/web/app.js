@@ -380,25 +380,65 @@ async function loadAudit() {
   `;
 }
 
-async function loadRestore() {
-  const hist = document.getElementById("restoreHist").checked ? "1" : "0";
-  const r = await api(`/api/restore/overview?history=${hist}`);
-  const sSel = document.getElementById("restoreSnap");
-  sSel.innerHTML = r.snapshots.map(s => `<option value="${esc(s.console_id)}">${esc(s.console_id)} (${s.users_count} usuarios)</option>`).join("") ||
-    `<option value="">Sin snapshot de consola</option>`;
-  document.getElementById("restoreBody").innerHTML = r.backups.map(b => {
-    const v = verifyMap[b.key];
-    const vBadge = !v ? `<span style="color:var(--muted)">Sin verificar</span>` :
-      v.ok ? `<span class="badge b-ok">OK</span>` : `<span class="badge b-err">ERROR</span>`;
-    return `<tr>
-      <td><input type="checkbox" class="rchk" value="${esc(b.key)}" onchange="updateRestoreBtn()"></td>
-      <td>${esc(b.platform)}</td><td><code>${esc(b.title_id)}</code></td>
-      <td>${esc(b.game_name)}</td><td>${esc(b.user_name)}</td>
-      <td>${esc(b.version_label)}</td><td>${fmtSize(b.size)}</td><td>${vBadge}</td>
-    </tr>`;
-  }).join("") || `<tr><td colspan="8" style="color:var(--muted)">No hay copias respaldadas todavía en ${esc(r.backup_dir)}.</td></tr>`;
-  updateRestoreBtn();
+function setRestoreStatus(text, kind = "info") {
+  const el = document.getElementById("restoreStatus");
+  if (!el) return;
+  if (!text) {
+    el.classList.add("hidden");
+    el.textContent = "";
+    return;
+  }
+  el.textContent = text;
+  el.className = "banner" + (kind === "error" ? " error" : kind === "ok" ? " ok" : "");
 }
+
+function renderVerifyBadge(v, pending = false) {
+  if (!v) {
+    return `<span style="color:var(--muted)">${pending ? "En cola..." : "Sin verificar"}</span>`;
+  }
+  const errTip = v.errors && v.errors.length ? ` title="${esc(v.errors.join(' | '))}"` : "";
+  return v.ok ? `<span class="badge b-ok">OK</span>` : `<span class="badge b-err"${errTip}>ERROR</span>`;
+}
+
+async function loadRestore(notify = false) {
+  const btn = document.getElementById("btnRefreshRestore");
+  if (notify && btn) {
+    btn.disabled = true;
+    btn.textContent = "Actualizando...";
+  }
+  try {
+    const hist = document.getElementById("restoreHist").checked ? "1" : "0";
+    const r = await api(`/api/restore/overview?history=${hist}`);
+    const sSel = document.getElementById("restoreSnap");
+    const prevSnap = sSel.value;
+    sSel.innerHTML = r.snapshots.map(s => `<option value="${esc(s.console_id)}">${esc(s.console_id)} (${s.users_count} usuarios)</option>`).join("") ||
+      `<option value="">Sin snapshot de consola</option>`;
+    if (prevSnap && [...sSel.options].some(o => o.value === prevSnap)) sSel.value = prevSnap;
+
+    document.getElementById("restoreBody").innerHTML = r.backups.map(b => {
+      const v = verifyMap[b.key];
+      return `<tr>
+        <td><input type="checkbox" class="rchk" value="${esc(b.key)}" onchange="updateRestoreBtn()"></td>
+        <td>${esc(b.platform)}</td><td><code>${esc(b.title_id)}</code></td>
+        <td>${esc(b.game_name)}</td><td>${esc(b.user_name)}</td>
+        <td>${esc(b.version_label)}</td><td>${fmtSize(b.size)}</td><td class="vcell">${renderVerifyBadge(v)}</td>
+      </tr>`;
+    }).join("") || `<tr><td colspan="8" style="color:var(--muted)">No hay copias respaldadas todavía en ${esc(r.backup_dir)}.</td></tr>`;
+    updateRestoreBtn();
+    if (notify) {
+      setRestoreStatus(`Lista actualizada: ${r.backups.length} respaldo(s) encontrado(s) en ${r.backup_dir}.`, "ok");
+    }
+  } catch (e) {
+    setRestoreStatus(`Error al cargar respaldos: ${e.message}`, "error");
+    showMsg(e.message, "error");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Actualizar";
+    }
+  }
+}
+
 function updateRestoreBtn() {
   const btn = document.getElementById("btnStartRestore");
   if (!btn) return;
@@ -406,16 +446,72 @@ function updateRestoreBtn() {
   const picked = document.querySelectorAll(".rchk:checked").length > 0;
   btn.disabled = !(typed && picked && appState && !appState.connected && !appState.task.busy);
 }
+
 async function verifyBackups() {
+  const btn = document.getElementById("btnVerifyRestore");
   try {
-    const hist = document.getElementById("restoreHist").checked;
-    const res = await api("/api/restore/verify", "POST", { include_history: hist });
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Iniciando...";
+    }
     verifyMap = {};
-    res.results.forEach(x => { verifyMap[x.key] = x; });
-    showMsg(`Verificación SHA-256: ${res.ok_count}/${res.total} respaldos íntegros.`, res.ok_count === res.total ? "ok" : "error");
-    loadRestore();
-  } catch (e) { showMsg(e.message, "error"); }
+    const cellByKey = new Map();
+    document.querySelectorAll("#restoreBody tr").forEach(tr => {
+      const chk = tr.querySelector(".rchk");
+      const cell = tr.querySelector(".vcell");
+      if (chk && cell) {
+        cellByKey.set(chk.value, cell);
+        cell.innerHTML = renderVerifyBadge(null, true);
+      }
+    });
+
+    setRestoreStatus("Iniciando verificación SHA-256...", "info");
+    const hist = document.getElementById("restoreHist").checked;
+    await api("/api/restore/verify", "POST", { include_history: hist });
+
+    let since = 0;
+    while (true) {
+      await new Promise(r => setTimeout(r, 300));
+      const st = await api(`/api/restore/verify?since=${since}`);
+      const batch = st.results || [];
+      batch.forEach(x => {
+        verifyMap[x.key] = x;
+        const cell = cellByKey.get(x.key);
+        if (cell) cell.innerHTML = renderVerifyBadge(x);
+      });
+      since = st.next_index ?? (since + batch.length);
+
+      const pct = st.total ? Math.round((st.done / st.total) * 100) : 0;
+      if (st.running) {
+        if (btn) btn.textContent = st.total ? `Verificando ${st.done}/${st.total} (${pct}%)...` : "Buscando respaldos...";
+        setRestoreStatus(
+          st.total
+            ? `Verificando SHA-256: ${st.done}/${st.total} (${pct}%) — ${st.current || "..."}`
+            : (st.current || "Buscando respaldos..."),
+          "info"
+        );
+        continue;
+      }
+      if (st.error) throw new Error(st.error);
+
+      const msg = `Verificación SHA-256 completada: ${st.ok_count}/${st.total} respaldos íntegros.`;
+      const kind = st.ok_count === st.total ? "ok" : "error";
+      setRestoreStatus(msg, kind);
+      showMsg(msg, kind);
+      if (cellByKey.size !== st.total) await loadRestore(false);
+      break;
+    }
+  } catch (e) {
+    setRestoreStatus(`Error verificando integridad: ${e.message}`, "error");
+    showMsg(e.message, "error");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Verificar integridad SHA-256 (Offline)";
+    }
+  }
 }
+
 async function startRestore() {
   const keys = [...document.querySelectorAll(".rchk:checked")].map(x => x.value);
   try {

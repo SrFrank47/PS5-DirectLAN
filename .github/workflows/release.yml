@@ -1,4 +1,4 @@
-name: Release — Portable Windows Build (Nuitka)
+name: Release — Portable Windows Build (Python Embeddable)
 
 on:
   push:
@@ -28,10 +28,10 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Instalar dependencias y Nuitka
+      - name: Instalar dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[build]"
+          pip install -e .
 
       - name: Ejecutar pruebas unitarias
         run: python -m unittest discover -s tests -v
@@ -44,8 +44,8 @@ jobs:
             exit 1
           }
 
-      - name: Compilar PS5_DirectLAN.exe (Nuitka + MSVC)
-        run: python build_exe.py --backend nuitka --msvc
+      - name: Empaquetar PS5 DirectLAN (Python Embeddable oficial)
+        run: python build_exe.py --backend embeddable
 
       - name: Empaquetar ZIP portable y generar SHA256SUMS.txt
         shell: pwsh

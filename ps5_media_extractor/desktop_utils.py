@@ -64,7 +64,8 @@ def pick_folder_dialog(
             init_path = str(cand.resolve())
 
     # Intento 1: tkinter en subproceso aislado (abre el diálogo moderno de Windows 11)
-    if not is_compiled_app():
+    if not is_compiled_app() and Path(sys.executable).name.lower() != "pythonw.exe":
+
 
         tk_code = (
             "import sys, tkinter as tk; from tkinter import filedialog\n"

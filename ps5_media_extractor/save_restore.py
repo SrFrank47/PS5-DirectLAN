@@ -710,6 +710,11 @@ def run_restore_server(
         env["DT_ORACLE_PORT"] = str(relay.port)
         env["DT_AUTO_POWER"] = "1"
         env["DT_LOG"] = str(staging.log_file)
+        py_exec = Path(sys.executable)
+        if py_exec.name.lower() == "pythonw.exe":
+            console_py = py_exec.with_name("python.exe")
+            if console_py.is_file():
+                py_exec = console_py
 
         if is_compiled_app():
             cmd = [
@@ -724,7 +729,7 @@ def run_restore_server(
             ]
         else:
             cmd = [
-                sys.executable,
+                str(py_exec),
                 "-u",
                 "-m",
                 "poc.dt_source",

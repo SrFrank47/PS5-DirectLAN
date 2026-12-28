@@ -301,10 +301,11 @@
           <label style="font-size:13px"><input type="checkbox" id="restoreHist" onchange="loadRestore()"> Mostrar historial (.zip)</label>
         </div>
         <div class="row">
-          <button class="btn sec" onclick="verifyBackups()">Verificar integridad SHA-256 (Offline)</button>
-          <button class="btn sec" onclick="loadRestore()">Actualizar</button>
+          <button class="btn sec" id="btnVerifyRestore" onclick="verifyBackups()">Verificar integridad SHA-256 (Offline)</button>
+          <button class="btn sec" id="btnRefreshRestore" onclick="loadRestore(true)">Actualizar</button>
         </div>
       </div>
+      <div id="restoreStatus" class="banner hidden" style="margin:10px 0"></div>
       <div class="table-wrap">
         <table>
           <thead>

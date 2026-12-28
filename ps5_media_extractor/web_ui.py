@@ -132,6 +132,15 @@ class SuiteController:
         self.device_auth_info: Optional[dict] = None
         self._restore_stop: Optional[threading.Event] = None
         self._job_cancel: Optional[threading.Event] = None
+        self._verify_state: dict[str, Any] = {
+            "running": False,
+            "done": 0,
+            "total": 0,
+            "ok_count": 0,
+            "current": "",
+            "error": "",
+            "results": [],
+        }
 
     def log(self, message: str, level: str = "info") -> None:
         entry = {
@@ -1209,6 +1218,80 @@ class SuiteController:
         )
         return {"total": len(backups), "ok_count": ok_count, "results": results}
 
+    def start_verify_backups(self, include_history: bool = False) -> dict:
+        with self._lock:
+            if self._verify_state["running"]:
+                return {"started": True, "already_running": True}
+            self._verify_state = {
+                "running": True,
+                "done": 0,
+                "total": 0,
+                "ok_count": 0,
+                "current": "Buscando respaldos...",
+                "error": "",
+                "results": [],
+            }
+
+        def _run() -> None:
+            try:
+                bak_root = self._backup_root()
+                backups = discover_local_backups(bak_root, include_history=include_history)
+                total = len(backups)
+                self.log(f"Iniciando verificación SHA-256 de {total} respaldo(s)...")
+                with self._lock:
+                    self._verify_state["total"] = total
+
+                ok_count = 0
+                for idx, b in enumerate(backups, start=1):
+                    with self._lock:
+                        self._verify_state["current"] = f"{b.game_name} [{b.title_id}]"
+                    ok, errs = verify_backup_integrity(b)
+                    if ok:
+                        ok_count += 1
+                    item = {
+                        "key": f"{b.manifest_path}::{b.archive_zip or 'current'}",
+                        "game_name": b.game_name,
+                        "title_id": b.title_id,
+                        "version_label": b.version_label,
+                        "ok": ok,
+                        "errors": errs,
+                    }
+                    with self._lock:
+                        self._verify_state["results"].append(item)
+                        self._verify_state["done"] = idx
+                        self._verify_state["ok_count"] = ok_count
+
+                with self._lock:
+                    self._verify_state["current"] = ""
+                    self._verify_state["running"] = False
+                self.log(
+                    f"Verificación SHA-256 completada: {ok_count}/{total} respaldos íntegros."
+                )
+            except Exception as exc:  # noqa: BLE001
+                with self._lock:
+                    self._verify_state["error"] = str(exc)
+                    self._verify_state["running"] = False
+                self.log(f"Error verificando SHA-256: {exc}", "error")
+
+        threading.Thread(target=_run, daemon=True).start()
+        return {"started": True}
+
+    def get_verify_status(self, since: int = 0) -> dict:
+        with self._lock:
+            all_res = self._verify_state["results"]
+            start = max(0, int(since))
+            return {
+                "running": self._verify_state["running"],
+                "done": self._verify_state["done"],
+                "total": self._verify_state["total"],
+                "ok_count": self._verify_state["ok_count"],
+                "current": self._verify_state["current"],
+                "error": self._verify_state["error"],
+                "results": list(all_res[start:]),
+                "next_index": len(all_res),
+            }
+
+
     def start_restore(self, payload: dict) -> dict:
         if self.session is not None:
             raise RuntimeError(
@@ -1321,7 +1404,6 @@ def _web_assets_dir() -> Path:
     return Path(__file__).resolve().parent / "web"
 
 
-
 # ---------------------------------------------------------------------------
 # Servidor HTTP local (127.0.0.1 + token CSRF + cierre automático)
 # ---------------------------------------------------------------------------
@@ -1390,14 +1472,22 @@ def make_handler(controller: SuiteController, token: str, lifecycle: _LifecycleS
         def log_message(self, format: str, *args: object) -> None:
             return
 
+        def _send_raw(
+            self, payload: bytes, content_type: str, status: int = HTTPStatus.OK
+        ) -> None:
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+            except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                return
+
         def _send_json(self, payload: dict, status: int = HTTPStatus.OK) -> None:
             raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(raw)))
-            self.end_headers()
-            self.wfile.write(raw)
+            self._send_raw(raw, "application/json; charset=utf-8", status=status)
 
         def _check_token(self) -> bool:
             return self.headers.get("X-PS5-Token", "") == token
@@ -1417,22 +1507,12 @@ def make_handler(controller: SuiteController, token: str, lifecycle: _LifecycleS
 
             if path in ("/", "/index.html"):
                 lifecycle.touch()
-                self.send_response(HTTPStatus.OK)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Content-Length", str(len(rendered_html)))
-                self.end_headers()
-                self.wfile.write(rendered_html)
+                self._send_raw(rendered_html, "text/html; charset=utf-8")
                 return
 
             if path in static_files:
                 ctype, payload = static_files[path]
-                self.send_response(HTTPStatus.OK)
-                self.send_header("Content-Type", ctype)
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Content-Length", str(len(payload)))
-                self.end_headers()
-                self.wfile.write(payload)
+                self._send_raw(payload, ctype)
                 return
 
             if not self._check_token():
@@ -1457,6 +1537,13 @@ def make_handler(controller: SuiteController, token: str, lifecycle: _LifecycleS
                 elif path == "/api/restore/overview":
                     hist = qs.get("history", ["0"])[0] == "1"
                     self._send_json(controller.get_restore_overview(hist))
+                elif path == "/api/restore/verify":
+                    try:
+                        since = int(qs.get("since", ["0"])[0] or "0")
+                    except ValueError:
+                        since = 0
+                    self._send_json(controller.get_verify_status(since=since))
+
                 elif path == "/api/garlic/status":
                     force = qs.get("force", ["0"])[0] == "1"
                     self._send_json(controller.get_garlic_status(force=force))
@@ -1522,10 +1609,11 @@ def make_handler(controller: SuiteController, token: str, lifecycle: _LifecycleS
                     self._send_json(controller.start_profiles_backup())
                 elif path == "/api/restore/verify":
                     self._send_json(
-                        controller.verify_all_backups(
+                        controller.start_verify_backups(
                             bool(body.get("include_history", False))
                         )
                     )
+
                 elif path == "/api/restore/start":
                     self._send_json(controller.start_restore(body))
                 elif path == "/api/restore/stop":

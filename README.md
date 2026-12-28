@@ -63,20 +63,24 @@ python -m ps5_media_extractor restore --dry-run
 
 ## Compilar tu propio ejecutable
 
-El proyecto incluye script de empaquetado portable con **Nuitka** (predeterminado) o **PyInstaller**:
+El proyecto incluye un script de empaquetado portable que usa **Python Embeddable oficial (PSF)** por defecto (y mantiene **Nuitka** o **PyInstaller** como opciones secundarias):
 
 ```powershell
-pip install -e ".[build]"
-python -m unittest discover -s tests -v
-python build_exe.py                  # Nuitka (--backend nuitka)
-python build_exe.py --backend pyinstaller
+python build_exe.py                          # Python Embeddable oficial (predeterminado, genera PS5_DirectLAN.bat)
+python build_exe.py --backend nuitka         # Opcional: compila PS5_DirectLAN.exe con Nuitka
+python build_exe.py --backend pyinstaller    # Opcional: compila PS5_DirectLAN.exe con PyInstaller
+
 ```
 
 ---
 
-## Nota sobre SmartScreen y falsos positivos de antivirus
 
-Los binarios publicados en **Releases** se compilan de forma automática y reproducible mediante **GitHub Actions** directamente desde este código fuente, junto con su `SHA256SUMS.txt`. Al ser un proyecto open-source sin certificado comercial de firma de código (Authenticode), Windows SmartScreen o modelos heurísticos de *Machine Learning* (`!ml`) pueden mostrar una advertencia en versiones recién publicadas. Si prefieres no ejecutar el binario precompilado, puedes auditar el código y ejecutarlo desde Python o compilarlo tú mismo con `python build_exe.py`.
+## Seguridad y verificación del paquete portable
+
+La distribución portable para Windows incluye el runtime oficial **Python Embeddable** descargado directamente desde `python.org` (firmado digitalmente por la **Python Software Foundation**), las ruedas oficiales de PyPI (`cryptography`, `psutil`) y el código fuente `.py` auditable en texto plano dentro de `app/`, sin ejecutables compilados sin firma.
+
+* Cada Release incluye **`SHA256SUMS.txt`** generado automáticamente por GitHub Actions para comprobar la integridad del `.zip`.
+* Si Windows muestra un aviso inicial de SmartScreen al abrir `PS5_DirectLAN.bat` por ser un archivo descargado de internet, puedes verificar el hash del `.zip` o revisar el contenido del `.bat` con cualquier editor de texto antes de ejecutarlo.
 
 ---
 
