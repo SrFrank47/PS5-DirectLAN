@@ -1,0 +1,3 @@
+[submodule "GarlicTransfer"]
+	path = GarlicTransfer
+	url = https://github.com/earthonion/GarlicTransfer.git

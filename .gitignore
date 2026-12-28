@@ -1,0 +1,32 @@
+# Entornos virtuales y caché de Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Compilación y empaquetado
+build/
+dist/
+*.spec
+dist_nuitka/
+
+# Datos personales, credenciales, caché de PS5 y respaldos
+ps5_media_data/
+Backups_PS5/
+Descargas_PS5/
+settings.json
+*.prefix
+*.db
+*.db-journal
+*.log
+
+# Editores y sistema operativo
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+release_out/

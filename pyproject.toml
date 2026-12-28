@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ps5-directlan"
+dynamic = ["version"]
+description = "Transferencia de galería 4K/HDR, copias incrementales de partidas y restauración LAN para PS5 sin Jailbreak."
+readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
+requires-python = ">=3.10"
+dependencies = [
+    "cryptography>=42.0",
+    "psutil>=5.9",
+]
+
+[project.optional-dependencies]
+build = [
+    "nuitka>=2.4",
+    "zstandard>=0.22",
+    "pyinstaller>=6.0",
+]
+
+
+[project.scripts]
+ps5-directlan = "ps5_media_extractor.cli:main"
+ps5-directlan-gui = "ps5_media_extractor.desktop_app:main"
+
+[tool.setuptools]
+packages = ["ps5_media_extractor"]
+
+[tool.setuptools.dynamic]
+version = { attr = "ps5_media_extractor.__version__" }
+
+[tool.setuptools.package-data]
+ps5_media_extractor = ["web/*.html", "web/*.css", "web/*.js"]

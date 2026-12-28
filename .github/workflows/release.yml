@@ -1,0 +1,74 @@
+name: Release — Portable Windows Build (Nuitka)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Versión de prueba (ej. v1.0.0)"
+        required: false
+        default: "dev"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repositorio y submódulos
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Instalar dependencias y Nuitka
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[build]"
+
+      - name: Ejecutar pruebas unitarias
+        run: python -m unittest discover -s tests -v
+
+      - name: Verificar GarlicTransfer/poc
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "GarlicTransfer/poc")) {
+            Write-Error "Falta el submódulo GarlicTransfer/poc."
+            exit 1
+          }
+
+      - name: Compilar PS5_DirectLAN.exe (Nuitka + MSVC)
+        run: python build_exe.py --backend nuitka --msvc
+
+      - name: Empaquetar ZIP portable y generar SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "${{ inputs.tag }}" }
+          $zipName = "PS5_DirectLAN-$tag-win64-portable.zip"
+          New-Item -ItemType Directory -Force -Path release_out | Out-Null
+          Compress-Archive -Path "dist/PS5_DirectLAN" -DestinationPath "release_out/$zipName" -Force
+          $hash = (Get-FileHash "release_out/$zipName" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zipName" | Out-File -FilePath "release_out/SHA256SUMS.txt" -Encoding ascii -NoNewline
+          Write-Host "Generado: release_out/$zipName ($hash)"
+
+      - name: Subir artefacto de compilación
+        uses: actions/upload-artifact@v4
+        with:
+          name: PS5_DirectLAN-win64-portable
+          path: release_out/*
+
+      - name: Publicar GitHub Release (solo en tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release_out/*.zip
+            release_out/SHA256SUMS.txt

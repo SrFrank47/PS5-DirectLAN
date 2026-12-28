@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="ps5-token" content="__SESSION_TOKEN__">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PS5 DirectLAN — Galería 4K/HDR, Partidas y Respaldo LAN</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>PS5 DirectLAN <span style="font-size:12px;color:var(--muted);font-weight:500">v__APP_VERSION__</span></h1>
+    <span class="pill" id="connPill">Desconectada</span>
+    <span class="pill" id="garlicPill">GarlicSaves: comprobando...</span>
+  </div>
+  <div class="row">
+    <button class="btn danger hidden" id="btnDisconnect" onclick="disconnectConsole()">Desconectar PS5 (0x94)</button>
+    <button class="btn sec" id="btnShutdown" onclick="shutdownApp()">Cerrar App</button>
+  </div>
+</header>
+
+<nav>
+  <button class="active" data-tab="connect" onclick="switchTab('connect')">1. Conexión</button>
+  <button data-tab="media" onclick="switchTab('media')">2. Galería 4K/HDR</button>
+  <button data-tab="saves" onclick="switchTab('saves')">3. Partidas (Saves)</button>
+  <button data-tab="audit" onclick="switchTab('audit')">4. Almacenamiento</button>
+  <button data-tab="garlic" onclick="switchTab('garlic')">5. GarlicSaves</button>
+  <button class="restore-tab" data-tab="restore" onclick="switchTab('restore')">6. Restaurar (Aislado)</button>
+  <button data-tab="settings" onclick="switchTab('settings')">7. Ajustes</button>
+</nav>
+
+<main>
+  <div id="powerBanner" class="banner power hidden">
+    ⚡ ACCIÓN REQUERIDA EN TU PS5: Pulsa brevemente el botón físico de encendido hasta oír 1 pitido y suéltalo.
+  </div>
+  <div id="taskBanner" class="banner hidden">
+    <div class="row" style="justify-content:space-between">
+      <strong id="taskTitle">Procesando...</strong>
+      <div class="row">
+        <span id="taskMeta" style="color:var(--muted);font-size:13px"></span>
+        <button class="btn danger hidden" id="btnCancelJob" style="padding:4px 10px;font-size:12px" onclick="cancelLabJob()">Cancelar</button>
+      </div>
+    </div>
+    <div class="progress-track"><div class="progress-fill" id="taskBar"></div></div>
+    <div id="taskDetail" style="font-size:12px;color:var(--muted)"></div>
+  </div>
+  <div id="msgBanner" class="banner hidden"></div>
+
+  <!-- ASISTENTE DE PRIMERA VEZ (solo visible si aún no se configuró settings.json) -->
+<div id="onboardingCard" class="card hidden" style="border-color:var(--accent)">
+  <h2 style="color:#79c0ff">Bienvenido a PS5 DirectLAN — Configuración rápida (1 sola vez)</h2>
+       <p style="color:var(--muted);font-size:13px;margin-top:0;line-height:1.45">
+       <strong>1) Autorización del túnel LAN:</strong> para conectar una <strong>PS5 sin Jailbreak</strong> (incluso solo para sacar fotos 4K o respaldar partidas), el protocolo de Sony requiere derivar la llave de sesión (<code>ppr_derive</code>). Vincula una cuenta <strong>gratuita</strong> de GarlicSaves o importa tus credenciales si ya usas SaveGarage/GarlicTransfer. <em>Tus fotos, videos y backups nunca salen de tu red local.</em><br>
+       <strong>2) Carpetas locales:</strong> elige dónde guardarás tu galería y tus copias de seguridad.
+     </p>
+     <div id="onbDeviceCodeBox" class="banner power hidden"></div>
+
+  <div id="onbExternalBox" style="margin-bottom:10px"></div>
+  <div class="row" style="margin-bottom:12px">
+    <button class="btn" onclick="startDeviceAuth()">1. Vincular GarlicSaves en el navegador</button>
+    <button class="btn sec" onclick="switchTab('settings')">Prefiero Oráculo Local / configuración manual</button>
+  </div>
+  <div class="grid">
+    <div>
+      <label style="font-size:12px;color:var(--muted)">Carpeta Galería Multimedia</label>
+      <div class="row" style="margin-top:4px;flex-wrap:nowrap">
+        <input type="text" id="onbOutDir" style="flex:1">
+        <button class="btn sec" onclick="browseInto('onbOutDir','Carpeta para capturas y videos PS5')">Examinar...</button>
+      </div>
+    </div>
+    <div>
+      <label style="font-size:12px;color:var(--muted)">Carpeta Copias de Seguridad (Saves)</label>
+      <div class="row" style="margin-top:4px;flex-wrap:nowrap">
+        <input type="text" id="onbBakDir" style="flex:1">
+        <button class="btn sec" onclick="browseInto('onbBakDir','Carpeta para backups de partidas PS5')">Examinar...</button>
+      </div>
+    </div>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <button class="btn ok" onclick="finishOnboarding()">Guardar carpetas y empezar</button>
+  </div>
+</div>
+
+
+  <!-- TAB 1: CONEXIÓN -->
+  <section id="tab-connect">
+    <div class="card">
+      <h2>Buscar y conectar tu PS5 (100 % Solo Lectura)</h2>
+      <div class="row" style="margin-bottom:12px">
+        <button class="btn" onclick="scanConsoles()">Buscar PS5 en red local</button>
+        <input type="text" id="manualIp" placeholder="IP manual (ej. 192.168.1.9)" style="width:210px">
+        <button class="btn sec" onclick="scanConsoles(true)">Consultar IP</button>
+      </div>
+      <div id="consolesBox" style="color:var(--muted);font-size:13px">
+        Pulsa "Buscar PS5 en red local" con tu consola encendida en el menú principal.
+      </div>
+    </div>
+
+    <div class="card" id="activeSessionCard" style="display:none">
+      <h2>Sesión activa en Solo Lectura</h2>
+      <p style="color:var(--muted);font-size:13px;margin-top:0">
+        Ya puedes descargar capturas 4K/HDR, respaldar partidas PS5/PS4 o copiar perfiles dentro de esta misma sesión.
+        Cuando termines, pulsa <strong>Desconectar PS5 (0x94)</strong> arriba a la derecha.
+      </p>
+      <div class="row">
+        <button class="btn" onclick="switchTab('media')">Ir a Galería 4K/HDR</button>
+        <button class="btn" onclick="switchTab('saves')">Ir a Partidas (Saves)</button>
+        <button class="btn sec" onclick="backupProfiles()">Respaldar Perfiles y Registro 0xB5 (~9 MiB)</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: GALERÍA -->
+  <section id="tab-media" class="hidden">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <h2 style="margin:0">Galería Multimedia (4K HDR / Videos)</h2>
+        <button class="btn sec" onclick="loadMedia()">Actualizar lista</button>
+      </div>
+      <div class="row">
+        <button class="btn sec" onclick="openConfiguredDir('media')">Abrir carpeta</button>
+        <button class="btn sec" onclick="loadMedia()">Actualizar lista</button>
+      </div>
+
+      <div class="grid" id="mediaStats"></div>
+      <div class="row" style="margin-top:14px">
+        <input type="text" id="mediaSearch" placeholder="Filtrar juego..." oninput="renderMediaTable()">
+        <select id="mediaType" onchange="loadMedia()">
+          <option value="all">Fotos y Videos</option>
+          <option value="photos">Solo Fotos</option>
+          <option value="videos">Solo Videos</option>
+        </select>
+        <label style="font-size:13px"><input type="checkbox" id="mediaFav" onchange="loadMedia()"> Solo Favoritos</label>
+        <label style="font-size:13px"><input type="checkbox" id="mediaSdr" onchange="loadMedia()"> Incluir copias SDR (.jpg)</label>
+        <button class="btn ok" id="btnMediaAll" onclick="downloadMedia(false)">Descargar TODO lo nuevo</button>
+        <button class="btn" id="btnMediaSel" onclick="downloadMedia(true)">Descargar juegos marcados</button>
+      </div>
+      <div class="table-wrap" style="margin-top:12px">
+        <table>
+          <thead>
+            <tr><th style="width:32px"><input type="checkbox" onchange="toggleAll('mchk',this.checked)"></th>
+                <th>TitleID</th><th>Juego</th><th>Fotos</th><th>Videos</th><th>En PC</th><th>Pendiente</th></tr>
+          </thead>
+          <tbody id="mediaBody"></tbody>
+        </table>
+      </div>
+    </div>
+    
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <h2 style="margin:0">Conversor local 4K HDR (.jxr → PNG / JPG estándar)</h2>
+        <button class="btn sec" onclick="loadJxrOverview()">Escanear .jxr</button>
+      </div>
+      <p style="color:var(--muted);font-size:13px;margin-top:0">
+        Convierte tus capturas 4K HDR de PS5 (<code>.jxr</code>) a imágenes estándar listas para móvil o redes
+        con <em>tone-mapping</em> HDR → SDR y fecha original conservada (se guardan en <code>Capturas_Convertidas/</code> sin tocar las originales).
+      </p>
+      <div class="row">
+        <span class="pill" id="jxrSummaryPill">Escaneando...</span>
+        <select id="jxrGameSel"><option value="">Todos los juegos</option></select>
+        <select id="jxrFmtSel" onchange="loadJxrOverview()">
+          <option value="png">Formato PNG (sin pérdida)</option>
+          <option value="jpg">Formato JPG (ligero, 92%)</option>
+        </select>
+        <label style="font-size:13px"><input type="checkbox" id="jxrOverwrite"> Sobrescribir ya convertidas</label>
+        <button class="btn" id="btnConvertJxr" onclick="startJxrConvert()">Convertir pendientes</button>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- TAB 3: PARTIDAS -->
+  <section id="tab-saves" class="hidden">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <h2 style="margin:0">Copias de Seguridad Incrementales (PS5 y PS4)</h2>
+        <div class="row">
+          <button class="btn sec" onclick="backupProfiles()">Respaldar Perfiles (~9 MiB)</button>
+          <button class="btn sec" onclick="loadSaves()">Actualizar</button>
+          <button class="btn sec" onclick="openConfiguredDir('backup')">Abrir carpeta</button>
+
+        </div>
+      </div>
+      <div class="grid" id="savesStats"></div>
+      <div class="row" style="margin-top:14px">
+        <input type="text" id="saveSearch" placeholder="Buscar juego o TitleID..." oninput="renderSavesTable()">
+        <select id="saveUser" onchange="renderSavesTable()"><option value="">Todos los usuarios</option></select>
+        <select id="savePlat" onchange="renderSavesTable()">
+          <option value="">PS5 y PS4</option><option value="PS5">Solo PS5</option><option value="PS4">Solo PS4</option>
+        </select>
+        <label style="font-size:13px"><input type="checkbox" id="saveForce"> Forzar copia (archiva versión previa)</label>
+        <button class="btn ok" id="btnSavesAll" onclick="backupSaves(false)">Respaldar TODO lo pendiente</button>
+        <button class="btn" id="btnSavesSel" onclick="backupSaves(true)">Respaldar marcadas</button>
+      </div>
+      <div class="table-wrap" style="margin-top:12px">
+        <table>
+          <thead>
+            <tr><th style="width:32px"><input type="checkbox" onchange="toggleAll('schk',this.checked)"></th>
+                <th>Estado</th><th>Plat</th><th>TitleID</th><th>Juego</th><th>Usuario</th><th>Modificado</th><th>Tamaño</th></tr>
+          </thead>
+          <tbody id="savesBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: AUDITORÍA -->
+  <section id="tab-audit" class="hidden">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px">
+        <h2 style="margin:0">Auditoría de Almacenamiento PS5 (Funciona Offline)</h2>
+        <button class="btn sec" onclick="loadAudit()">Actualizar</button>
+      </div>
+      <div id="auditBox" style="color:var(--muted);font-size:13px">Cargando...</div>
+    </div>
+  </section>
+
+  <!-- TAB 5: GARLICSAVES (CUENTA, COLAS Y LABORATORIO) -->
+  <section id="tab-garlic" class="hidden">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px">
+        <h2 style="margin:0">Cuenta y Suscripción GarlicSaves</h2>
+        <div class="row">
+          <button class="btn sec" onclick="loadGarlicStatus(true)">Actualizar estado</button>
+          <button class="btn" id="btnGarlicLogin" onclick="startDeviceAuth()">Iniciar sesión / Vincular</button>
+          <button class="btn danger hidden" id="btnGarlicLogout" onclick="logoutGarlic()">Cerrar sesión</button>
+        </div>
+      </div>
+      <div id="garlicDeviceCodeBox" class="banner power hidden"></div>
+      <div class="grid" id="garlicAccountGrid"></div>
+      <div class="row" id="garlicLinksRow" style="margin-top:12px"></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px">
+        <h2 style="margin:0">Estado de Servidores y Colas en Vivo</h2>
+        <span class="pill" id="garlicHealthPill">—</span>
+      </div>
+      <div id="garlicQueueWarn" class="banner power hidden"></div>
+      <div class="grid" id="garlicQueueGrid"></div>
+      <div class="table-wrap" style="margin-top:14px;max-height:260px">
+        <table>
+          <thead>
+            <tr><th>Operación</th><th>Completadas</th><th>Fallidas</th><th>Total</th><th>Tasa de éxito</th></tr>
+          </thead>
+          <tbody id="garlicOpsBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px">
+        <h2 style="margin:0">Laboratorio de Partidas (Decrypt · Encrypt · Resign)</h2>
+        <button class="btn sec" onclick="loadLab()">Actualizar biblioteca</button>
+      </div>
+
+      <h3 style="margin:6px 0 8px;font-size:14px;color:var(--muted)">1. Descifrar o Resignar un respaldo local (Backups_PS5)</h3>
+      <div class="row" style="margin-bottom:10px">
+        <select id="labBackupSel" style="min-width:290px" onchange="onLabBackupChange()"></select>
+        <select id="labSlotSel" style="min-width:170px"></select>
+        <button class="btn" id="btnLabDecrypt" onclick="labDecrypt()">Descifrar a _Lab/</button>
+      </div>
+      <div class="row" style="margin-bottom:16px">
+        <span style="font-size:13px;color:var(--muted)">Resignar hacia:</span>
+        <select id="labResignUser" onchange="toggleManualAcc('labResignUser','labResignManual')"></select>
+        <input type="text" id="labResignManual" class="hidden" placeholder="Account ID 16-hex (big-endian)" style="width:230px">
+        <button class="btn warn" id="btnLabResign" onclick="labResign()">Resignar partida</button>
+      </div>
+
+      <h3 style="margin:12px 0 8px;font-size:14px;color:var(--muted)">2. Partidas descifradas listas para editar y Recifrar (Backups_PS5/_Lab)</h3>
+      <div class="row" style="margin-bottom:10px">
+        <span style="font-size:13px;color:var(--muted)">Cifrar para cuenta:</span>
+        <select id="labEncUser" onchange="toggleManualAcc('labEncUser','labEncManual')"></select>
+        <input type="text" id="labEncManual" class="hidden" placeholder="Account ID 16-hex (big-endian)" style="width:230px">
+        <label style="font-size:13px"><input type="checkbox" id="labApplyBackup" checked> Aplicar al respaldo (archiva original en _Historial/ y queda listo para Restaurar)</label>
+      </div>
+      <div class="table-wrap" style="max-height:260px">
+        <table>
+          <thead>
+            <tr><th>Plat</th><th>TitleID</th><th>Juego</th><th>Slot</th><th>Usuario origen</th><th>Descifrado</th><th>Acciones</th></tr>
+          </thead>
+          <tbody id="labWsBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 6: RESTAURAR (AISLADO) -->
+  <section id="tab-restore" class="hidden">
+    <div class="banner" style="border-color:var(--warn);color:#f2cc60">
+      <strong>Módulo Aislado de Restauración:</strong> verifica SHA-256 de cada archivo antes de servir partidas a tu PS5.
+      Solo sobrescribe las partidas seleccionadas en la consola destino. Desconecta cualquier sesión de lectura antes de usarlo.
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <div class="row">
+          <label style="font-size:13px">Consola destino:
+            <select id="restoreSnap"></select>
+          </label>
+          <label style="font-size:13px"><input type="checkbox" id="restoreHist" onchange="loadRestore()"> Mostrar historial (.zip)</label>
+        </div>
+        <div class="row">
+          <button class="btn sec" onclick="verifyBackups()">Verificar integridad SHA-256 (Offline)</button>
+          <button class="btn sec" onclick="loadRestore()">Actualizar</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th style="width:32px"></th><th>Plat</th><th>TitleID</th><th>Juego</th><th>Usuario</th><th>Versión</th><th>Tamaño</th><th>SHA-256</th></tr>
+          </thead>
+          <tbody id="restoreBody"></tbody>
+        </table>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <input type="text" id="restoreName" value="PS5DirectLAN" placeholder="Nombre visible en PS5" style="width:170px">
+        <input type="text" id="restoreConfirm" placeholder="Escribe RESTAURAR para confirmar" style="width:240px" oninput="updateRestoreBtn()">
+        <button class="btn warn" id="btnStartRestore" disabled onclick="startRestore()">Iniciar Servidor de Restauración</button>
+        <button class="btn danger hidden" id="btnStopRestore" onclick="stopRestore()">Detener Servidor</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 7: AJUSTES -->
+  <section id="tab-settings" class="hidden">
+    <div class="card">
+      <h2>Configuración de PS5 DirectLAN</h2>
+      <div id="externalConfigsBox" style="margin-bottom:14px"></div>
+      <div id="deviceAuthBox" class="banner power hidden"></div>
+            <div class="settings-grid">
+        <div>
+          <label for="setOutDir">Carpeta Galería Multimedia</label>
+          <div class="input-group">
+            <input type="text" id="setOutDir">
+            <button class="btn sec" onclick="browseInto('setOutDir','Carpeta Galería Multimedia')">Examinar...</button>
+          </div>
+        </div>
+        <div>
+          <label for="setBakDir">Carpeta Copias de Seguridad (Saves/Perfiles)</label>
+          <div class="input-group">
+            <input type="text" id="setBakDir">
+            <button class="btn sec" onclick="browseInto('setBakDir','Carpeta Copias de Seguridad')">Examinar...</button>
+          </div>
+        </div>
+        <div>
+          <label for="setHistory">Versiones en _Historial (.zip)</label>
+          <input type="number" id="setHistory" min="0" max="20">
+        </div>
+        <div>
+          <label for="setOracleMode">Modo de derivación de llaves (Oráculo)</label>
+          <select id="setOracleMode">
+            <option value="remote">GarlicSaves Remoto (Sin Jailbreak)</option>
+            <option value="local">Oráculo Local en LAN (PS5 JB)</option>
+          </select>
+        </div>
+        <div>
+          <label for="setServerUrl">Servidor GarlicSaves</label>
+          <input type="text" id="setServerUrl">
+        </div>
+        <div>
+          <label for="setWorkerKey">Worker Key (dejar vacío para mantener actual)</label>
+          <input type="password" id="setWorkerKey" placeholder="••••••••">
+        </div>
+        <div>
+          <label for="setOracleHost">IP Oráculo Local</label>
+          <input type="text" id="setOracleHost">
+        </div>
+        <div>
+          <label for="setOraclePort">Puerto Oráculo Local</label>
+          <input type="number" id="setOraclePort">
+        </div>
+      </div>
+
+      <div class="row" style="margin-top:14px">
+        <button class="btn ok" onclick="saveSettings()">Guardar Ajustes</button>
+        <button class="btn" onclick="startDeviceAuth()">Vincular cuenta GarlicSaves en navegador</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- REGISTRO EN VIVO -->
+  <div class="card">
+    <h2 style="font-size:14px;color:var(--muted)">Actividad reciente</h2>
+    <div class="logs" id="logsBox"></div>
+  </div>
+</main>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
